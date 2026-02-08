@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Emoji Studio — создать эмодзи для Telegram</title>
+<style>
+  :root{
+    --bg:#0b1020; --card:#0f1724; --muted:#9aa4b2; --accent:#6c8cff;
+    --glass: rgba(255,255,255,0.03);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;
+    background: linear-gradient(180deg,#071028 0%, #081226 60%); color:#e7eef8;
+    -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+    padding:18px;
+  }
+  .app{
+    max-width:1100px; margin:0 auto; display:grid; grid-template-columns:420px 1fr; gap:18px;
+  }
+  header{
+    grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;
+  }
+  h1{font-size:18px; margin:0; font-weight:700; letter-spacing:0.2px}
+  p.lead{margin:0;color:var(--muted);font-size:13px}
+  .panel{
+    background:var(--card); border-radius:12px; padding:12px; box-shadow:0 6px 20px rgba(3,6,20,0.6);
+  }
+  .toolbar{display:flex; flex-direction:column; gap:10px}
+  .row{display:flex;gap:8px;align-items:center}
+  button, select, input[type="range"]{font-weight:600}
+  .btn{
+    appearance:none; border:0; padding:8px 10px; border-radius:9px; cursor:pointer; background:var(--glass);
+    color:inherit;
+  }
+  .btn.primary{background:linear-gradient(90deg,var(--accent),#9ad1ff); color:#051029; box-shadow:0 6px 18px rgba(108,140,255,0.18)}
+  .btn.warn{background:linear-gradient(90deg,#ffb27a,#ff9470); color:#2b0f00}
+  label.small{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+  .canvas-wrap{display:flex;flex-direction:column;gap:8px;align-items:center}
+  #editorCanvas{background:transparent;border-radius:12px;border:1px solid rgba(255,255,255,0.04); touch-action:none}
+  .controls-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  input[type="color"]{width:44px;height:36px;border-radius:8px;border:1px solid rgba(255,255,255,0.06); padding:0}
+  .layers{max-height:320px; overflow:auto; padding:6px; border-radius:8px; background:rgba(255,255,255,0.02)}
+  .layer-item{display:flex;align-items:center;justify-content:space-between;padding:6px;border-radius:6px;margin-bottom:6px;background:transparent}
+  .layer-item.selected{outline:2px solid rgba(255,255,255,0.03); background:linear-gradient(90deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01))}
+  .layer-item span{font-size:13px;color:#dbe9ff}
+  .small-muted{font-size:12px;color:var(--muted)}
+  .footer{grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:8px}
+  .preview-box{width:84px;height:84px;border-radius:14px;background:rgba(255,255,255,0.02);display:flex;align-items:center;justify-content:center;flex-direction:column;padding:8px}
+  .preview-box canvas{width:48px;height:48px}
+  .hint{font-size:12px;color:var(--muted)}
+  .btn.icon{padding:8px;border-radius:10px}
+  .control-row{display:flex;gap:8px;align-items:center}
+  .range{width:100%}
+  @media (max-width:980px){
+    .app{grid-template-columns:1fr; padding:12px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>Emoji Studio</h1>
+      <p class="lead">Создавайте свои эмодзи для Telegram — рисуйте, добавляйте картинки и текст, экспортируйте PNG/WebP.</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <div class="hint">Рекомендованный размер: <b>512×512</b></div>
+      <button id="resetBtn" class="btn">Новый</button>
+    </div>
+  </header>
+
+  <!-- левый столбец: инструменты -->
+  <aside class="panel toolbar">
+    <div>
+      <label class="small">Фон</label>
+      <div class="row">
+        <select id="bgMode" class="btn" style="flex:1">
+          <option value="transparent">Прозрачный</option>
+          <option value="white">Белый</option>
+          <option value="colored">Цветной</option>
+        </select>
+        <input id="bgColor" type="color" value="#ffffff" title="Фон" style="display:none"/>
+      </div>
+      <p class="small-muted" style="margin-top:8px">Фон не обязателен для эмодзи — обычно нужен прозрачный фон для Telegram.</p>
+    </div>
+
+    <hr style="opacity:0.06;border:none;height:1px;background:rgba(255,255,255,0.02)"/>
+
+    <div>
+      <label class="small">Инструменты</label>
+      <div class="row">
+        <button id="toolMove" class="btn icon" title="Перемещать">✋</button>
+        <button id="toolCircle" class="btn icon" title="Круг">◯</button>
+        <button id="toolRect" class="btn icon" title="Квадрат">⬛</button>
+        <button id="toolImage" class="btn icon" title="Загрузить картинку">🖼️</button>
+        <button id="toolText" class="btn icon" title="Текст/эмодзи">🅰️</button>
+      </div>
+      <input id="imgInput" type="file" accept="image/*" style="display:none"/>
+    </div>
+
+    <div>
+      <label class="small">Цвета и внешний вид</label>
+      <div class="controls-grid">
+        <div>
+          <div class="small-muted">Цвет заливки</div>
+          <input id="fillColor" type="color" value="#ffdd57"/>
+        </div>
+        <div>
+          <div class="small-muted">Цвет обводки</div>
+          <input id="strokeColor" type="color" value="#000000"/>
+        </div>
+        <div style="grid-column:1/-1;">
+          <div class="small-muted">Толщина обводки: <span id="strokeWidthVal">6</span>px</div>
+          <input id="strokeWidth" class="range" type="range" min="0" max="40" value="6"/>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <label class="small">Текст</label>
+      <div class="row">
+        <input id="textInput" class="btn" placeholder="Введи текст или эмодзи" style="flex:1" />
+        <button id="addTextBtn" class="btn">Добавить</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div style="flex:1">
+          <div class="small-muted">Размер текста: <span id="textSizeVal">120</span></div>
+          <input id="textSize" class="range" type="range" min="36" max="320" value="120"/>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <label class="small">Слои</label>
+      <div class="layers" id="layersList"></div>
+    </div>
+
+    <div style="display:flex;gap:8px; margin-top:8px">
+      <button id="bringForward" class="btn">▲ Вперед</button>
+      <button id="sendBack" class="btn">▼ Назад</button>
+      <button id="deleteLayer" class="btn warn">Удалить</button>
+    </div>
+
+    <div style="margin-top:10px">
+      <label class="small">История</label>
+      <div style="display:flex;gap:8px">
+        <button id="undoBtn" class="btn">↶ Отменить</button>
+        <button id="redoBtn" class="btn">↷ Вернуть</button>
+      </div>
+    </div>
+
+    <div style="margin-top:12px">
+      <label class="small">Настройки экспорта</label>
+      <div class="row">
+        <select id="exportSize" class="btn">
+          <option value="128">128 × 128</option>
+          <option value="256">256 × 256</option>
+          <option value="512" selected>512 × 512 (рекомендуется)</option>
+        </select>
+        <select id="exportFormat" class="btn">
+          <option value="png">PNG (прозрачный)</option>
+          <option value="webp">WebP</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="exportBtn" class="btn primary" style="flex:1">Экспортировать</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- правый столбец: холст -->
+  <main class="panel canvas-wrap">
+    <div style="display:flex;gap:12px;align-items:center;width:100%;justify-content:space-between">
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="small-muted">Холст:</div>
+        <div class="small-muted" id="canvasSizeLabel">512 × 512</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="small-muted">Инструмент: <span id="currentTool">Перемещение</span></div>
+        <div class="small-muted"> | </div>
+        <div class="small-muted">Выбран слой: <span id="selLabel">—</span></div>
+      </div>
+    </div>
+
+    <canvas id="editorCanvas" width="512" height="512"></canvas>
+
+    <div style="display:flex;gap:12px;width:100%;justify-content:space-between;align-items:center;margin-top:6px">
+      <div class="preview-box">
+        <div class="small-muted">Preview</div>
+        <canvas id="previewCanvas" width="96" height="96"></canvas>
+      </div>
+
+      <div style="flex:1;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+        <div style="display:flex;gap:8px">
+          <button id="centerBtn" class="btn">Центрировать</button>
+          <button id="snapBtn" class="btn">Прилипать к центру</button>
+        </div>
+        <div class="hint">Подсказка: перетаскивай объекты, тянув их мышью. Для масштабирования используй правый-нижний маркер (появляется при выборе).</div>
+      </div>
+    </div>
+  </main>
+
+  <div class="footer">
+    <div style="display:flex;gap:12px;align-items:center">
+      <div class="small-muted">Как использовать: добавь фигуру / картинку / текст → выдели → перемести/масштабируй → экспортируй.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==== Emoji Studio — core logic ==== */
+
+// Canvas and context
+const canvas = document.getElementById('editorCanvas');
+const ctx = canvas.getContext('2d', { alpha: true });
+const preview = document.getElementById('previewCanvas');
+const pctx = preview.getContext('2d');
+
+// DOM refs
+const bgMode = document.getElementById('bgMode');
+const bgColor = document.getElementById('bgColor');
+const toolMove = document.getElementById('toolMove');
+const toolCircle = document.getElementById('toolCircle');
+const toolRect = document.getElementById('toolRect');
+const toolImageBtn = document.getElementById('toolImage');
+const imgInput = document.getElementById('imgInput');
+const toolText = document.getElementById('toolText');
+const addTextBtn = document.getElementById('addTextBtn');
+const textInput = document.getElementById('textInput');
+const textSize = document.getElementById('textSize');
+const textSizeVal = document.getElementById('textSizeVal');
+const fillColor = document.getElementById('fillColor');
+const strokeColor = document.getElementById('strokeColor');
+const strokeWidth = document.getElementById('strokeWidth');
+const strokeWidthVal = document.getElementById('strokeWidthVal');
+const layersList = document.getElementById('layersList');
+const bringForward = document.getElementById('bringForward');
+const sendBack = document.getElementById('sendBack');
+const deleteLayer = document.getElementById('deleteLayer');
+const exportBtn = document.getElementById('exportBtn');
+const exportSize = document.getElementById('exportSize');
+const exportFormat = document.getElementById('exportFormat');
+const resetBtn = document.getElementById('resetBtn');
+const undoBtn = document.getElementById('undoBtn');
+const redoBtn = document.getElementById('redoBtn');
+const centerBtn = document.getElementById('centerBtn');
+const snapBtn = document.getElementById('snapBtn');
+const selLabel = document.getElementById('selLabel');
+const currentToolLabel = document.getElementById('currentTool');
+const canvasSizeLabel = document.getElementById('canvasSizeLabel');
+
+textSizeVal.innerText = textSize.value;
+strokeWidthVal.innerText = strokeWidth.value;
+
+// App state
+let objects = []; // layers: {id,type,x,y,w,h,fill,stroke,strokeWidth, rotation, image, text, fontSize}
+let selectedId = null;
+let tool = 'move'; // move / circle / rect / image / text
+let dragging = false;
+let dragStart = null;
+let resizeMode = false;
+let showSnap = false;
+let history = [];
+let historyIndex = -1;
+
+const CANVAS_BASE = 512; // base resolution
+
+// Util
+function uid(prefix='o'){ return prefix + Math.random().toString(36).slice(2,9); }
+function now() { return Date.now(); }
+
+// Set tool helpers
+function setTool(t){
+  tool = t;
+  currentToolLabel.innerText = ({move:'Перемещение', circle:'Круг', rect:'Квадрат', image:'Картинка', text:'Текст'})[t] || t;
+  // visual feedback could be added
+}
+setTool('move');
+
+// Layers management
+function addObject(obj){
+  objects.push(obj);
+  pushHistory();
+  selectObject(obj.id);
+  render();
+}
+function removeObject(id){
+  objects = objects.filter(o=>o.id!==id);
+  if(selectedId===id) selectedId = null;
+  pushHistory();
+  render();
+}
+function selectObject(id){
+  selectedId = id;
+  selLabel.innerText = id ? objects.find(o=>o.id===id)?.type || '—' : '—';
+  renderLayers();
+}
+function moveObjectToFront(id){
+  const idx = objects.findIndex(o=>o.id===id); if(idx>=0){
+    const [o] = objects.splice(idx,1); objects.push(o); pushHistory(); renderLayers(); render();
+  }
+}
+function moveObjectToBack(id){
+  const idx = objects.findIndex(o=>o.id===id); if(idx>=0){
+    const [o] = objects.splice(idx,1); objects.unshift(o); pushHistory(); renderLayers(); render();
+  }
+}
+function bringForwardOne(id){
+  const idx = objects.findIndex(o=>o.id===id); if(idx>=0 && idx < objects.length-1){
+    const [o] = objects.splice(idx,1); objects.splice(idx+1,0,o); pushHistory(); renderLayers(); render();
+  }
+}
+function sendBackOne(id){
+  const idx = objects.findIndex(o=>o.id===id); if(idx>0){
+    const [o] = objects.splice(idx,1); objects.splice(idx-1,0,o); pushHistory(); renderLayers(); render();
+  }
+}
+
+// History
+function pushHistory(){
+  // truncate future
+  history = history.slice(0, historyIndex+1);
+  history.push(JSON.stringify(objects));
+  historyIndex++;
+  updateUndoRedo();
+}
+function undo(){
+  if(historyIndex>0){
+    historyIndex--;
+    objects = JSON.parse(history[historyIndex]);
+    selectedId = null;
+    renderLayers();
+    render();
+    updateUndoRedo();
+  }
+}
+function redo(){
+  if(historyIndex < history.length-1){
+    historyIndex++;
+    objects = JSON.parse(history[historyIndex]);
+    selectedId = null;
+    renderLayers();
+    render();
+    updateUndoRedo();
+  }
+}
+function updateUndoRedo(){
+  undoBtn.disabled = historyIndex <= 0;
+  redoBtn.disabled = historyIndex >= history.length-1;
+}
+
+// Render
+function clearCanvas(){
+  if(bgMode.value === 'transparent'){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  } else {
+    ctx.fillStyle = (bgMode.value === 'white') ? '#ffffff' : bgColor.value;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+}
+function render(){
+  // main canvas
+  clearCanvas();
+  // draw objects in order
+  for(const o of objects){
+    drawObject(ctx,o, o.id === selectedId);
+  }
+  // selection handles
+  if(selectedId){
+    const s = objects.find(x=>x.id===selectedId);
+    if(s){
+      drawSelection(ctx,s);
+    }
+  }
+  // preview
+  renderPreview();
+  renderLayers();
+}
+
+function drawObject(ctxX, o, isSelected=false){
+  ctxX.save();
+  ctxX.translate(o.x + (o.w||0)/2, o.y + (o.h||0)/2);
+  if(o.rotation) ctxX.rotate(o.rotation * Math.PI/180);
+  ctxX.translate(-(o.x + (o.w||0)/2), -(o.y + (o.h||0)/2));
+  if(o.type === 'rect' || o.type === 'circle'){
+    ctxX.beginPath();
+    if(o.type === 'rect') ctxX.roundRect(o.x, o.y, o.w, o.h, 12);
+    else ctxX.arc(o.x + o.w/2, o.y + o.h/2, o.w/2, 0, Math.PI*2);
+    if(o.fill){
+      ctxX.fillStyle = o.fill; ctxX.fill();
+    }
+    if(o.strokeWidth){
+      ctxX.lineWidth = o.strokeWidth; ctxX.strokeStyle = o.stroke || 'rgba(0,0,0,0.6)'; ctxX.stroke();
+    }
+  } else if(o.type === 'image' && o.img){
+    // keep aspect ratio inside w,h
+    let iw = o.img.width, ih = o.img.height;
+    if(iw && ih){
+      const scale = Math.min(o.w/iw, o.h/ih);
+      const dw = iw*scale, dh = ih*scale;
+      const dx = o.x + (o.w - dw)/2, dy = o.y + (o.h - dh)/2;
+      ctxX.drawImage(o.img, dx, dy, dw, dh);
+    }
+  } else if(o.type === 'text'){
+    ctxX.fillStyle = o.fill || '#000';
+    ctxX.textAlign = 'center';
+    ctxX.textBaseline = 'middle';
+    const fs = o.fontSize || 120;
+    ctxX.font = `${o.bold? '700': '600'} ${fs}px system-ui, Arial`;
+    // allow emoji rendering
+    ctxX.fillText(o.text || '', o.x + (o.w||0)/2, o.y + (o.h||0)/2);
+    if(o.strokeWidth){
+      ctxX.lineWidth = o.strokeWidth;
+      ctxX.strokeStyle = o.stroke || '#000';
+      ctxX.strokeText(o.text || '', o.x + (o.w||0)/2, o.y + (o.h||0)/2);
+    }
+  }
+  ctxX.restore();
+}
+
+// selection box and resize handle
+function drawSelection(ctxX, s){
+  ctxX.save();
+  ctxX.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctxX.lineWidth = 2;
+  // draw rotated rect outline
+  ctxX.translate(s.x + s.w/2, s.y + s.h/2);
+  if(s.rotation) ctxX.rotate(s.rotation * Math.PI/180);
+  ctxX.translate(-s.x - s.w/2, -s.y - s.h/2);
+  ctxX.strokeRect(s.x - 6, s.y - 6, s.w + 12, s.h + 12);
+  // resize handle bottom-right
+  const hx = s.x + s.w + 8, hy = s.y + s.h + 8;
+  ctxX.fillStyle = 'rgba(255,255,255,0.9)';
+  ctxX.fillRect(hx-9, hy-9, 18, 18);
+  ctxX.restore();
+}
+
+// bbox hit test (no rotation support for hits)
+function hitTest(x,y){
+  // check from topmost
+  for(let i = objects.length -1; i>=0; i--){
+    const o = objects[i];
+    if(x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h){
+      return o;
+    }
+  }
+  return null;
+}
+
+// pointer utilities
+function getPointerPos(e){
+  const rect = canvas.getBoundingClientRect();
+  let clientX, clientY;
+  if(e.touches && e.touches[0]) { clientX = e.touches[0].clientX; clientY = e.touches[0].clientY; }
+  else { clientX = e.clientX; clientY = e.clientY; }
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+}
+
+// events: mousedown / touchstart
+canvas.addEventListener('pointerdown', (ev)=>{
+  ev.preventDefault();
+  const p = getPointerPos(ev);
+  if(tool === 'circle' || tool === 'rect'){
+    // create simple centered shape at pointer
+    const size = Math.max(80, Math.min(320, Math.round((canvas.width - p.x) * 0.35)));
+    const id = uid();
+    const newO = {
+      id, type: tool === 'circle' ? 'circle' : 'rect',
+      x: Math.max(8, p.x - size/2), y: Math.max(8, p.y - size/2),
+      w: size, h: size,
+      fill: fillColor.value, stroke: strokeColor.value, strokeWidth: Number(strokeWidth.value),
+      rotation: 0
+    };
+    addObject(newO);
+    return;
+  }
+
+  if(tool === 'text'){
+    // clicking canvas adds a text layer at position
+    if(textInput.value.trim() === '') return;
+    const id = uid();
+    const fs = Number(textSize.value);
+    const newO = {
+      id, type:'text',
+      text: textInput.value,
+      x: Math.max(8, p.x - fs/2), y: Math.max(8, p.y - fs/2),
+      w: fs, h: fs,
+      fill: fillColor.value, stroke: strokeColor.value, strokeWidth: Number(strokeWidth.value),
+      fontSize: fs, rotation: 0
+    };
+    addObject(newO);
+    return;
+  }
+
+  // else move/select
+  const hit = hitTest(p.x, p.y);
+  if(hit){
+    selectObject(hit.id);
+    dragging = true;
+    dragStart = { x: p.x, y: p.y, ox: hit.x, oy: hit.y, ow: hit.w, oh: hit.h };
+    // check if click is on bottom-right resize handle
+    const handleX = hit.x + hit.w + 8, handleY = hit.y + hit.h + 8;
+    if(p.x >= handleX-12 && p.x <= handleX+12 && p.y >= handleY-12 && p.y <= handleY+12){
+      resizeMode = true;
+    } else resizeMode = false;
+  } else {
+    selectObject(null);
+  }
+});
+
+canvas.addEventListener('pointermove', (ev)=>{
+  if(!dragging) return;
+  ev.preventDefault();
+  const p = getPointerPos(ev);
+  const obj = objects.find(o=>o.id === selectedId);
+  if(!obj) return;
+  const dx = p.x - dragStart.x, dy = p.y - dragStart.y;
+  if(resizeMode){
+    // uniform scale: use dx to change size
+    const newW = Math.max(10, dragStart.ow + dx);
+    const newH = Math.max(10, dragStart.oh + dy);
+    obj.w = newW; obj.h = newH;
+    obj.x = dragStart.ox;
+    obj.y = dragStart.oy;
+  } else {
+    obj.x = dragStart.ox + dx;
+    obj.y = dragStart.oy + dy;
+  }
+  render();
+});
+
+canvas.addEventListener('pointerup', (ev)=>{
+  if(dragging){
+    dragging = false;
+    resizeMode = false;
+    pushHistory();
+  }
+});
+
+canvas.addEventListener('pointercancel', ()=>{
+  dragging = false; resizeMode = false;
+});
+
+// buttons actions
+toolMove.addEventListener('click', ()=>{ setTool('move'); });
+toolCircle.addEventListener('click', ()=>{ setTool('circle'); });
+toolRect.addEventListener('click', ()=>{ setTool('rect'); });
+toolText.addEventListener('click', ()=>{ setTool('text'); });
+toolImageBtn.addEventListener('click', ()=>{ imgInput.click(); setTool('image'); });
+
+imgInput.addEventListener('change', async (e)=>{
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  const img = new Image();
+  img.onload = ()=> {
+    // add image object centered and scaled to canvas
+    const maxSize = Math.min(canvas.width, canvas.height) * 0.8;
+    const ratio = Math.min(maxSize / img.width, maxSize / img.height, 1);
+    const w = Math.round(img.width * ratio), h = Math.round(img.height * ratio);
+    const id = uid();
+    addObject({ id, type: 'image', img, x: (canvas.width - w)/2, y: (canvas.height - h)/2, w, h });
+  };
+  img.onerror = ()=> alert('Не удалось загрузить изображение');
+  img.src = URL.createObjectURL(f);
+  e.target.value = '';
+});
+
+addTextBtn.addEventListener('click', ()=>{
+  if(textInput.value.trim()===''){ textInput.focus(); return; }
+  setTool('text');
+  // add at center
+  const fs = Number(textSize.value);
+  const id = uid();
+  const x = (canvas.width - fs)/2, y = (canvas.height - fs)/2;
+  addObject({ id, type:'text', text: textInput.value, x, y, w: fs, h: fs, fontSize: fs, fill: fillColor.value, stroke: strokeColor.value, strokeWidth: Number(strokeWidth.value) });
+});
+
+textSize.addEventListener('input', ()=>{ textSizeVal.innerText = textSize.value; });
+strokeWidth.addEventListener('input', ()=>{ strokeWidthVal.innerText = strokeWidth.value; });
+
+// layers rendering
+function renderLayers(){
+  layersList.innerHTML = '';
+  for(let i = objects.length-1; i>=0; i--){
+    const o = objects[i];
+    const el = document.createElement('div');
+    el.className = 'layer-item' + (selectedId === o.id ? ' selected' : '');
+    const left = document.createElement('div');
+    left.style.display = 'flex'; left.style.gap = '8px'; left.style.alignItems = 'center';
+    const icon = document.createElement('div'); icon.textContent = ({rect:'⬛', circle:'◯', image:'🖼️', text:'🅰️'})[o.type] || '◼';
+    const label = document.createElement('span'); label.innerText = o.type + (o.type==='text' ? (' "'+ (o.text||'') + '"') : '');
+    left.appendChild(icon); left.appendChild(label);
+    const right = document.createElement('div');
+    const up = document.createElement('button'); up.className='btn'; up.textContent = '↑'; up.title='Вперед'; up.addEventListener('click', ()=>{ bringForwardOne(o.id); });
+    const down = document.createElement('button'); down.className='btn'; down.textContent = '↓'; down.title='Назад'; down.addEventListener('click', ()=>{ sendBackOne(o.id); });
+    right.appendChild(up); right.appendChild(down);
+    el.appendChild(left); el.appendChild(right);
+    el.addEventListener('click', ()=>{ selectObject(o.id); });
+    layersList.appendChild(el);
+  }
+}
+
+// layer controls
+bringForward.addEventListener('click', ()=>{ if(selectedId) bringForwardOne(selectedId); });
+sendBack.addEventListener('click', ()=>{ if(selectedId) sendBackOne(selectedId); });
+deleteLayer.addEventListener('click', ()=>{ if(selectedId && confirm('Удалить выбранный слой?')) { removeObject(selectedId); }});
+
+// reset
+resetBtn.addEventListener('click', ()=>{
+  if(confirm('Создать новый? Все несохранённые изменения будут потеряны.')){
+    objects = []; selectedId = null; pushHistory(); render();
+  }
+});
+
+// export
+exportBtn.addEventListener('click', async ()=>{
+  const size = Number(exportSize.value);
+  const format = exportFormat.value;
+  const offscreen = document.createElement('canvas');
+  offscreen.width = size; offscreen.height = size;
+  const offctx = offscreen.getContext('2d', { alpha: true });
+
+  // background
+  if(bgMode.value === 'transparent'){
+    offctx.clearRect(0,0,size,size);
+  } else {
+    offctx.fillStyle = (bgMode.value === 'white') ? '#fff' : bgColor.value;
+    offctx.fillRect(0,0,size,size);
+  }
+
+  // draw scaled objects — scale factor
+  const scale = size / canvas.width;
+  for(const o of objects){
+    offctx.save();
+    offctx.translate((o.x + o.w/2)*scale, (o.y + o.h/2)*scale);
+    if(o.rotation) offctx.rotate(o.rotation * Math.PI/180);
+    offctx.translate(-(o.x + o.w/2)*scale, -(o.y + o.h/2)*scale);
+    if(o.type === 'rect' || o.type === 'circle'){
+      offctx.beginPath();
+      if(o.type === 'rect') offctx.roundRect(o.x*scale, o.y*scale, o.w*scale, o.h*scale, 12*scale);
+      else offctx.arc((o.x + o.w/2)*scale, (o.y + o.h/2)*scale, (o.w/2)*scale, 0, Math.PI*2);
+      if(o.fill){ offctx.fillStyle = o.fill; offctx.fill(); }
+      if(o.strokeWidth){ offctx.lineWidth = o.strokeWidth*scale; offctx.strokeStyle = o.stroke || '#000'; offctx.stroke(); }
+    } else if(o.type === 'image' && o.img){
+      const iw = o.img.width, ih = o.img.height;
+      const s = Math.min((o.w*scale)/iw, (o.h*scale)/ih);
+      const dw = iw*s, dh = ih*s;
+      const dx = o.x*scale + ((o.w*scale) - dw)/2, dy = o.y*scale + ((o.h*scale) - dh)/2;
+      offctx.drawImage(o.img, dx, dy, dw, dh);
+    } else if(o.type === 'text'){
+      offctx.fillStyle = o.fill || '#000';
+      offctx.textAlign = 'center'; offctx.textBaseline = 'middle';
+      const fs = (o.fontSize || 120) * scale;
+      offctx.font = `${o.bold? '700':'600'} ${fs}px system-ui, Arial`;
+      offctx.fillText(o.text || '', (o.x + o.w/2)*scale, (o.y + o.h/2)*scale);
+      if(o.strokeWidth){ offctx.lineWidth = o.strokeWidth*scale; offctx.strokeStyle = o.stroke || '#000'; offctx.strokeText(o.text || '', (o.x + o.w/2)*scale, (o.y + o.h/2)*scale); }
+    }
+    offctx.restore();
+  }
+
+  // download blob
+  if(format === 'png'){
+    offscreen.toBlob(blob=>{
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `emoji_${size}x${size}.png`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }, 'image/png');
+  } else {
+    // webp
+    if(offscreen.toDataURL('image/webp').indexOf('data:image/webp') === 0){
+      offscreen.toBlob(blob=>{
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `emoji_${size}x${size}.webp`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }, 'image/webp', 0.92);
+    } else {
+      alert('Ваш браузер, похоже, не поддерживает WebP через canvas. Попробуйте PNG.');
+    }
+  }
+});
+
+// preview renderer
+function renderPreview(){
+  pctx.clearRect(0,0,preview.width, preview.height);
+  // transparent background
+  if(bgMode.value !== 'transparent'){
+    pctx.fillStyle = bgMode.value === 'white' ? '#fff' : bgColor.value;
+    pctx.fillRect(0,0,preview.width, preview.height);
+  }
+  // draw scaled
+  const s = preview.width / canvas.width;
+  for(const o of objects){
+    drawObject(pctx, scaleObject(o, s), false);
+  }
+}
+function scaleObject(obj, s){
+  // shallow copy transformed for preview drawing
+  const c = Object.assign({}, obj);
+  c.x = obj.x * s; c.y = obj.y * s; c.w = obj.w * s; c.h = obj.h * s;
+  if(c.type === 'image' && c.img){
+    // keep image reference
+  }
+  return c;
+}
+
+// UI helpers
+bgMode.addEventListener('change', ()=>{
+  bgColor.style.display = bgMode.value === 'colored' ? 'inline-block' : 'none';
+  render();
+});
+bgColor.addEventListener('input', ()=> render());
+
+strokeColor.addEventListener('input', ()=>{
+  // change stroke of selected
+  const sel = objects.find(o=>o.id===selectedId);
+  if(sel){ sel.stroke = strokeColor.value; render(); pushHistory(); }
+});
+fillColor.addEventListener('input', ()=>{
+  const sel = objects.find(o=>o.id===selectedId);
+  if(sel){ sel.fill = fillColor.value; render(); pushHistory(); }
+});
+strokeWidth.addEventListener('change', ()=>{
+  const sel = objects.find(o=>o.id===selectedId);
+  if(sel){ sel.strokeWidth = Number(strokeWidth.value); render(); pushHistory(); }
+});
+
+// selection layer actions
+bringForward.addEventListener('click', ()=>{ if(selectedId) bringForwardOne(selectedId); });
+sendBack.addEventListener('click', ()=>{ if(selectedId) sendBackOne(selectedId); });
+deleteLayer.addEventListener('click', ()=>{ if(selectedId) { if(confirm('Удалить слой?')) removeObject(selectedId); } });
+
+// undo/redo
+undoBtn.addEventListener('click', ()=> undo());
+redoBtn.addEventListener('click', ()=> redo());
+
+// center & snap
+centerBtn.addEventListener('click', ()=>{
+  if(!selectedId) return;
+  const o = objects.find(x=>x.id === selectedId); if(!o) return;
+  o.x = Math.round((canvas.width - o.w)/2); o.y = Math.round((canvas.height - o.h)/2);
+  pushHistory(); render();
+});
+snapBtn.addEventListener('click', ()=>{
+  showSnap = !showSnap;
+  snapBtn.classList.toggle('primary', showSnap);
+  // when enabled, moving will snap to center on mouseup
+});
+
+// initial sample emoji
+function seedSample(){
+  objects = [];
+  const faceId = uid('face');
+  addObject({ id: faceId, type:'circle', x:56, y:56, w:400, h:400, fill:'#ffd66b', stroke:'#e2a200', strokeWidth:6 });
+  const eyeL = uid('eye'); addObject({ id:eyeL, type:'circle', x:150, y:190, w:60, h:60, fill:'#000' });
+  const eyeR = uid('eye'); addObject({ id:eyeR, type:'circle', x:300, y:190, w:60, h:60, fill:'#000' });
+  const mouth = uid('m'); addObject({ id:mouth, type:'rect', x:180, y:300, w:150, h:40, fill:'#9b3' , stroke:'#000', strokeWidth:0});
+  pushHistory();
+}
+seedSample();
+
+// initial push history if empty
+if(history.length === 0) pushHistory();
+
+// layer interaction with selection changes: reflect selected props in controls
+function updateControlsForSelection(){
+  const s = objects.find(o=>o.id===selectedId);
+  if(!s) return;
+  fillColor.value = s.fill || '#ffffff';
+  strokeColor.value = s.stroke || '#000000';
+  strokeWidth.value = s.strokeWidth || 0;
+  strokeWidthVal.innerText = strokeWidth.value;
+}
+document.addEventListener('click', (e)=>{
+  // when selecting from layer list, update colors etc
+  updateControlsForSelection();
+});
+
+// helper: roundRect for canvas if not present
+if(!CanvasRenderingContext2D.prototype.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+    if(typeof r === 'number'){ r = {tl:r,tr:r,br:r,bl:r}; }
+    else { r = Object.assign({tl:0,tr:0,br:0,bl:0}, r); }
+    this.beginPath();
+    this.moveTo(x + r.tl, y);
+    this.lineTo(x + w - r.tr, y);
+    this.quadraticCurveTo(x + w, y, x + w, y + r.tr);
+    this.lineTo(x + w, y + h - r.br);
+    this.quadraticCurveTo(x + w, y + h, x + w - r.br, y + h);
+    this.lineTo(x + r.bl, y + h);
+    this.quadraticCurveTo(x, y + h, x, y + h - r.bl);
+    this.lineTo(x, y + r.tl);
+    this.quadraticCurveTo(x, y, x + r.tl, y);
+    this.closePath();
+  };
+}
+
+// ensure render loop at start
+render();
+
+// autosave on unload? (optional) skipped for now
+
+// update canvas size label
+canvasSizeLabel.innerText = canvas.width + ' × ' + canvas.height;
+
+// quick keyboard shortcuts
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Delete' && selectedId) { removeObject(selectedId); }
+  if((e.ctrlKey || e.metaKey) && e.key === 'z'){ e.preventDefault(); undo(); }
+  if((e.ctrlKey || e.metaKey) && e.key === 'y'){ e.preventDefault(); redo(); }
+});
+
+// Make mobile interactions nicer
+canvas.addEventListener('touchstart', (e)=>{ canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); });
+
+// small UX: clicking on canvas with tool 'move' should select top object – already handled
+</script>
+</body>
+</html>
